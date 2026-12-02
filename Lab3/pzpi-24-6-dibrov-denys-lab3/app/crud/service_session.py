@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.crud.drone import get_drone
+from app.models import service_session
 from app.models.service_session import ServiceSession
 from app.models.user import User
 from app.schemas.service_session import (
@@ -17,15 +18,24 @@ def get_service_session(
     drone_id: int,
     session_id: int,
     current_user: User,
+    *,
+    for_update: bool = False
 ) -> ServiceSession:
     get_drone(db, drone_id, current_user)
 
-    service_session = db.scalar(
-        select(ServiceSession).where(
+    statement = select(ServiceSession).where(
             ServiceSession.id == session_id,
             ServiceSession.drone_id == drone_id,
         )
-    )
+    
+    
+    if for_update:
+        statement = (
+            statement.with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        
+    service_session = db.scalar(statement)
 
     if service_session is None:
         raise HTTPException(
@@ -34,6 +44,11 @@ def get_service_session(
         )
 
     return service_session
+
+def ensure_service_session_active(service_session: ServiceSession) -> None:
+    if service_session.ended_at is not None:
+        raise HTTPException(status_code=409, detail="Сервісний сеан вже завершено")
+
 
 
 def get_service_sessions(

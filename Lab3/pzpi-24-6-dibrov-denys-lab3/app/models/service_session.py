@@ -15,10 +15,11 @@ class ServiceSession(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     drone_id: Mapped[int] = mapped_column(
         ForeignKey("drones.id"), nullable=False)
-    started_at: Mapped[datetime.datetime] = mapped_column(
+    
+    started_at: Mapped[datetime.datetime] = mapped_column( #час початку обслуговування 
         DateTime(timezone=True),
         default=lambda: datetime.datetime.now(datetime.timezone.utc), nullable=False)
-    ended_at: Mapped[datetime.datetime | None] = mapped_column(
+    ended_at: Mapped[datetime.datetime | None] = mapped_column( #час завершення обслуговування 
         DateTime(timezone=True),
         nullable=True
     )
