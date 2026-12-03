@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.crud.service_session import get_service_session
+from app.crud.admin import get_photo_limit_mib
 from app.models.service_photo import ServicePhoto
 from app.models.user import User
 from app.schemas.service_photo import ServicePhotoUpdate
@@ -81,11 +82,10 @@ def create_photo(
     description: str | None,
     current_user: User,
 ) -> ServicePhoto:
-    get_service_session(
-        db, drone_id, session_id, current_user
-    )
+    # Фото дозволені навіть після завершення; блокування захищає від видалення parent.
+    get_service_session(db, drone_id, session_id, current_user, for_update=True)
 
-    relative_path = save_photo_file(upload)
+    relative_path = save_photo_file(upload, max_size_mib=get_photo_limit_mib(db))
 
     photo = ServicePhoto(
         service_session_id=session_id,

@@ -6,7 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.enums import UserRole
-from app.crud.drone import get_drone
+from app.crud.service_session import get_service_session, ensure_service_session_active
 from app.models.drone import Drone
 from app.models.service_session import ServiceSession
 from app.models.telemetry.telemetry_measurement import TelemetryMeasurement
@@ -22,6 +22,7 @@ def _get_service_session(
     db: Session,
     service_session_id: int,
     current_user: User,
+    *, for_update: bool = False,
 ) -> ServiceSession:
     service_session = db.get(ServiceSession, service_session_id)
 
@@ -31,9 +32,7 @@ def _get_service_session(
             detail="Сервісний сеанс не знайдено",
         )
 
-    get_drone(db, service_session.drone_id, current_user)
-
-    return service_session
+    return get_service_session(db, service_session.drone_id, service_session_id, current_user, for_update=for_update)
 
 
 def create_telemetry_session(
@@ -41,12 +40,16 @@ def create_telemetry_session(
     data: TelemetrySessionCreate,
     current_user: User,
 ) -> TelemetrySession:
-    _get_service_session(db, data.service_session_id, current_user)
+    parent = _get_service_session(db, data.service_session_id, current_user, for_update=True)
+    ensure_service_session_active(parent)
 
     session_data = data.model_dump()
 
     if session_data["started_at"] is None:
         session_data["started_at"] = datetime.now(timezone.utc)
+
+    if not parent.started_at <= session_data["started_at"] <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Час початку телеметрії поза допустимими межами")
 
     telemetry_session = TelemetrySession(**session_data)
 
@@ -109,28 +112,20 @@ def get_telemetry_session(
     session_id: int,
     current_user: User,
     for_update: bool = False,
+    *, require_active_parent: bool = True,
 ) -> TelemetrySession:
-    statement = select(TelemetrySession).where(
-        TelemetrySession.id == session_id
-    )
-
-    # Для запису вимірювання та завершення блокуємо рядок сесії.
-    if for_update:
-        statement = statement.with_for_update()
-
+    # Спочатку знаходимо батьківський ID, далі блокуємо parent -> child.
+    statement = select(TelemetrySession).where(TelemetrySession.id == session_id)
     telemetry_session = db.scalar(statement)
-
     if telemetry_session is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Сесію телеметрії не знайдено",
-        )
-
-    _get_service_session(
-        db,
-        telemetry_session.service_session_id,
-        current_user,
-    )
+        raise HTTPException(status_code=404, detail="Сесію телеметрії не знайдено")
+    parent = _get_service_session(db, telemetry_session.service_session_id, current_user, for_update=for_update)
+    if for_update:
+        telemetry_session = db.scalar(statement.with_for_update().execution_options(populate_existing=True))
+        if telemetry_session is None:
+            raise HTTPException(status_code=404, detail="Сесію телеметрії не знайдено")
+        if require_active_parent:
+            ensure_service_session_active(parent)
 
     return telemetry_session
 
@@ -146,6 +141,7 @@ def update_telemetry_session(
         session_id,
         current_user,
         for_update=True,
+        require_active_parent=False,
     )
 
     # Змінюємо опис лише тоді, коли поле передали в запиті.
@@ -196,6 +192,9 @@ def end_telemetry_session(
             status_code=422,
             detail="Час завершення не може бути раніше за час початку",
         )
+
+    if ended_at > datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Час завершення не може бути в майбутньому")
 
     last_measured_at = db.scalar(
         select(func.max(TelemetryMeasurement.measured_at)).where(
