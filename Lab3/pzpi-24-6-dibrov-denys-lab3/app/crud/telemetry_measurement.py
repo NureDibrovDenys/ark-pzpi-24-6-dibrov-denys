@@ -44,6 +44,9 @@ def create_telemetry_measurement(
             ),
         )
 
+    if measurement_data["measured_at"] > datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Час вимірювання не може бути в майбутньому")
+
     measurement = TelemetryMeasurement(
         **measurement_data,
         telemetry_session_id=session_id,

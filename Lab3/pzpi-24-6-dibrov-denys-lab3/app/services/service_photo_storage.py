@@ -34,8 +34,9 @@ def resolve_photo_path(relative_path: str) -> Path:
     return path
 
 
-def save_photo_file(upload: UploadFile) -> str:
-    content = upload.file.read(MAX_FILE_SIZE + 1)
+def save_photo_file(upload: UploadFile, *, max_size_mib: int = 10) -> str:
+    max_file_size = max_size_mib * 1024 * 1024
+    content = upload.file.read(max_file_size + 1)
 
     if not content:
         raise HTTPException(
@@ -43,10 +44,10 @@ def save_photo_file(upload: UploadFile) -> str:
             detail="Файл порожній",
         )
 
-    if len(content) > MAX_FILE_SIZE:
+    if len(content) > max_file_size:
         raise HTTPException(
             status_code=413,
-            detail="Максимальний розмір фотографії — 10 МіБ",
+            detail=f"Максимальний розмір фотографії — {max_size_mib} МіБ",
         )
 
     try:

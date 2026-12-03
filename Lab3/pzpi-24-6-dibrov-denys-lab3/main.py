@@ -4,6 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from database import check_database_connection
 
 from app.api.auth import router as auth_router
+from app.api.admin import router as admin_router
 from app.api.drones import router as drones_router
 from app.api.components import router as components_router
 from app.api.service_sessions import router as service_sessions_router
@@ -18,6 +19,7 @@ app = FastAPI(
 )
 
 app.include_router(auth_router)
+app.include_router(admin_router)
 app.include_router(drones_router)
 app.include_router(components_router)
 app.include_router(service_sessions_router)
@@ -36,18 +38,6 @@ def read_root():
 def check_db():
     try:
         database_name = check_database_connection()
-        return {
-            "status": "connected",
-            "database": database_name
-        }
-    except Exception as e:
-        return {
-            "status": "disconnected",
-            "error": str(e)
-        }
+        return {"status": "connected", "database": database_name}
     except SQLAlchemyError:
-        raise HTTPException(
-            status_code=503,
-            detail="Не вдалося підключитися до бази даних",
-        )
-
+        raise HTTPException(status_code=503, detail="Не вдалося підключитися до бази даних") from None

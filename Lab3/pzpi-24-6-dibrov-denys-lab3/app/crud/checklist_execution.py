@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.enums import CheckListExecutionStatus
 from app.crud.checklist import get_checklist
-from app.crud.service_session import get_service_session
+from app.crud.service_session import get_service_session, ensure_service_session_active
 from app.models.checklists import (
     ChecklistAnswer,
     ChecklistExecution,
@@ -36,9 +36,11 @@ def get_execution(
     current_user: User,
     for_update: bool = False,
 ) -> ChecklistExecution:
-    get_service_session(
-        db, drone_id, session_id, current_user
+    parent = get_service_session(
+        db, drone_id, session_id, current_user, for_update=for_update
     )
+    if for_update:
+        ensure_service_session_active(parent)
 
     statement = (
         select(ChecklistExecution)
@@ -98,9 +100,10 @@ def create_execution(
     data: ChecklistExecutionCreate,
     current_user: User,
 ) -> ChecklistExecution:
-    get_service_session(
-        db, drone_id, session_id, current_user
+    parent = get_service_session(
+        db, drone_id, session_id, current_user, for_update=True
     )
+    ensure_service_session_active(parent)
 
     checklist = get_checklist(
         db, data.checklist_id, for_update=True
@@ -112,10 +115,14 @@ def create_execution(
             detail="Не можна пройти шаблон без пунктів",
         )
 
+    started_at = datetime.now(timezone.utc)
+    if started_at < parent.started_at:
+        raise HTTPException(status_code=422, detail="Час проходження раніше початку обслуговування")
+
     execution = ChecklistExecution(
         checklist_id=checklist.id,
         service_session_id=session_id,
-        started_at=datetime.now(timezone.utc),
+        started_at=started_at,
         status=CheckListExecutionStatus.IN_PROGRESS,
     )
 
@@ -238,8 +245,11 @@ def complete_execution(
             },
         )
 
+    completed_at = datetime.now(timezone.utc)
+    if completed_at < execution.started_at:
+        raise HTTPException(status_code=422, detail="Час завершення раніше початку проходження")
     execution.status = CheckListExecutionStatus.COMPLETED
-    execution.completed_at = datetime.now(timezone.utc)
+    execution.completed_at = completed_at
 
     _commit(db)
 

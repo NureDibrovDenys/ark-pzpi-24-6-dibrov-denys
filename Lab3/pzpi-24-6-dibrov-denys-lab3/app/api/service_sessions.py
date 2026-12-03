@@ -5,6 +5,7 @@ from app.api.dependencies import get_current_user
 from app.crud import service_session as service_crud
 from app.models.user import User
 from app.schemas.service_session import (
+    ServiceSessionComplete,
     ServiceSessionCreate,
     ServiceSessionResponse,
     ServiceSessionUpdate,
@@ -97,4 +98,17 @@ def delete_service_session(
 
     return Response(
         status_code=status.HTTP_204_NO_CONTENT
+    )
+
+
+@router.post("/{session_id}/complete", response_model=ServiceSessionResponse)
+def complete_service_session(
+    drone_id: int,
+    session_id: int,
+    data: ServiceSessionComplete | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return service_crud.complete_service_session(
+        db, drone_id, session_id, current_user, data.ended_at if data else None
     )
