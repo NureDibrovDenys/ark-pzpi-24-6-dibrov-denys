@@ -1,3 +1,5 @@
+from datetime import timezone, datetime
+
 from fastapi import HTTPException
 from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -47,7 +49,7 @@ def get_service_session(
 
 def ensure_service_session_active(service_session: ServiceSession) -> None:
     if service_session.ended_at is not None:
-        raise HTTPException(status_code=409, detail="Сервісний сеан вже завершено")
+        raise HTTPException(status_code=409, detail="Сервісний сеанс вже завершено")
 
 
 
@@ -97,8 +99,10 @@ def create_service_session(
     get_drone(db, drone_id, current_user)
 
     service_session = ServiceSession(
-        **data.model_dump(),
-        drone_id=drone_id,
+        drone_id = drone_id,
+        started_at = data.started_at,
+        description = data.description,
+        ended_at = None
     )
 
     db.add(service_session)
@@ -114,13 +118,54 @@ def update_service_session(
     current_user: User,
 ) -> ServiceSession:
     service_session = get_service_session(
-        db, drone_id, session_id, current_user
+        db, 
+        drone_id, 
+        session_id, 
+        current_user,
+        for_update=True
     )
-
-    for field, value in data.model_dump().items():
-        setattr(service_session, field, value)
+    
+    #перевірка фактичної зміни початку часу
+    if data.started_at != service_session.started_at:
+        #перевірка активності сеансу 
+        ensure_service_session_active(service_session)
+        
+        #перевірка нового часу початку
+        if data.started_at > datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=422,
+                detail = "Дата початку не може бути в майбутньому"
+            )
+            
+        has_related_processes = db.scalar(
+            select(ServiceSession.id)
+            .where(
+            ServiceSession.id == service_session.id,
+                or_(
+                    ServiceSession.checklist_executions.any(),
+                    ServiceSession.telemetry_sessions.any(),
+                ),
+            )
+            .limit(1)
+        ) is not None
+        
+        if has_related_processes:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Не можна змінити час початку сервісного сеансу, який має чеклісти або телеметрію"
+                )
+            )
+            
+        #оновлення даних
+        service_session.started_at = data.started_at
+    
+    service_session.description = data.description
+    
 
     return _save_service_session(db, service_session)
+
+
 
 
 def delete_service_session(
@@ -130,8 +175,14 @@ def delete_service_session(
     current_user: User,
 ) -> None:
     service_session = get_service_session(
-        db, drone_id, session_id, current_user
+        db,
+        drone_id,
+        session_id,
+        current_user,
+        for_update=True,
     )
+
+    ensure_service_session_active(service_session)
 
     has_related_records = db.scalar(
         select(ServiceSession.id)
