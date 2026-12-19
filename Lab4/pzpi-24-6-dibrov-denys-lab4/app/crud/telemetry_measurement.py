@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -17,6 +17,7 @@ def create_telemetry_measurement(
     data: TelemetryMeasurementCreate,
     current_user: User,
 ) -> TelemetryMeasurement:
+
     telemetry_session = get_telemetry_session(
         db,
         session_id,
@@ -24,13 +25,60 @@ def create_telemetry_measurement(
         for_update=True,
     )
 
+    measurement_data = data.model_dump(
+        exclude={"elapsed_ms"}
+    )
+
+    if data.elapsed_ms is not None:
+        measurement_data["measured_at"] = (
+            telemetry_session.started_at
+            + timedelta(milliseconds=data.elapsed_ms)
+        )
+
+    # Перевірка повторного вимірювання
+    if data.client_measurement_id is not None:
+        existing = db.scalar(
+            select(TelemetryMeasurement).where(
+                TelemetryMeasurement.telemetry_session_id == session_id,
+                TelemetryMeasurement.client_measurement_id
+                == data.client_measurement_id,
+            )
+        )
+
+        if existing is not None:
+            fields = (
+                "acceleration_x",
+                "acceleration_y",
+                "acceleration_z",
+                "temperature_c",
+                "voltage_v",
+            )
+
+            same_values = all(
+                getattr(existing, field) == measurement_data[field]
+                for field in fields
+            )
+
+            requested_time = measurement_data["measured_at"]
+
+            same_time = (
+                requested_time is None
+                or existing.measured_at == requested_time
+            )
+
+            if not same_values or not same_time:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Ідентифікатор вже належить іншому вимірюванню",
+                )
+
+            return existing
+
     if telemetry_session.ended_at is not None:
         raise HTTPException(
             status_code=409,
             detail="Не можна додати вимірювання до завершеної сесії",
         )
-
-    measurement_data = data.model_dump()
 
     if measurement_data["measured_at"] is None:
         measurement_data["measured_at"] = datetime.now(timezone.utc)
@@ -38,14 +86,14 @@ def create_telemetry_measurement(
     if measurement_data["measured_at"] < telemetry_session.started_at:
         raise HTTPException(
             status_code=422,
-            detail=(
-                "Час вимірювання не може бути раніше "
-                "за початок сесії"
-            ),
+            detail="Час вимірювання не може бути раніше за початок сесії",
         )
 
     if measurement_data["measured_at"] > datetime.now(timezone.utc):
-        raise HTTPException(status_code=422, detail="Час вимірювання не може бути в майбутньому")
+        raise HTTPException(
+            status_code=422,
+            detail="Час вимірювання не може бути в майбутньому",
+        )
 
     measurement = TelemetryMeasurement(
         **measurement_data,
@@ -63,7 +111,6 @@ def create_telemetry_measurement(
     db.refresh(measurement)
 
     return measurement
-
 
 def get_telemetry_measurements(
     db: Session,
