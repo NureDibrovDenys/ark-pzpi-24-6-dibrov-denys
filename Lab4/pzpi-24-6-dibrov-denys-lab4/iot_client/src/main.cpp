@@ -1,14 +1,24 @@
+#include "sensor_manager.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+
 
 const char* WIFI_SSID = "Wokwi-GUEST";
 const char* WIFI_PASSWORD = "";
 
 const char* API_URL = "http://host.wokwi.internal:8000/";
 
+bool sensorsReady = false;
+
+
 void setup() {
     Serial.begin(115200);
+
+    sensorsReady = initSensors();
+    if (!sensorsReady){
+        Serial.println("Sensor initialization failed");
+    }
 
     Serial.println("DroneCare IoT Client");
     Serial.println("Connecting to Wi-Fi...");
@@ -56,5 +66,33 @@ void setup() {
 }
 
 void loop() {
-    delay(1000);
+    if (!sensorsReady) {
+        delay(1000);
+        return;
+    }
+
+    SensorMeasurement measurement{};
+
+    if (readSensors(measurement)) {
+        Serial.println("\n=== Telemetry measurement ===");
+
+        Serial.printf("Acceleration X: %.3f m/s2\n",
+                      measurement.acceleration_x);
+
+        Serial.printf("Acceleration Y: %.3f m/s2\n",
+                      measurement.acceleration_y);
+
+        Serial.printf("Acceleration Z: %.3f m/s2\n",
+                      measurement.acceleration_z);
+
+        Serial.printf("Temperature: %.2f C\n",
+                      measurement.temperature_c);
+
+        Serial.printf("Voltage: %.2f V\n",
+                      measurement.voltage_v);
+    } else {
+        Serial.println("Invalid sensor measurement");
+    }
+
+    delay(2000);
 }
