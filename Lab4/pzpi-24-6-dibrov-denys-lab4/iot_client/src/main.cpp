@@ -1,68 +1,66 @@
-#include "sensor_manager.h"
 #include <Arduino.h>
-#include <WiFi.h>
-#include <HTTPClient.h>
+#include <ArduinoJson.h>
 
+#include "sensor_manager.h"
+#include "network_manager.h"
+#include "api_client.h"
+#include "secrets.h"
 
-const char* WIFI_SSID = "Wokwi-GUEST";
-const char* WIFI_PASSWORD = "";
+constexpr const char* WIFI_SSID = "Wokwi-GUEST";
+constexpr const char* WIFI_PASSWORD = "";
 
-const char* API_URL = "http://host.wokwi.internal:8000/";
+constexpr const char* API_BASE_URL =
+    "http://host.wokwi.internal:8000";
+
+ApiClient api(API_BASE_URL);
 
 bool sensorsReady = false;
-
 
 void setup() {
     Serial.begin(115200);
 
+    Serial.println("DroneCare IoT Client");
+
     sensorsReady = initSensors();
-    if (!sensorsReady){
+
+    if (!sensorsReady) {
         Serial.println("Sensor initialization failed");
     }
 
-    Serial.println("DroneCare IoT Client");
-    Serial.println("Connecting to Wi-Fi...");
+    if (!connectWiFi(WIFI_SSID, WIFI_PASSWORD)) {
+        return;
+    }
 
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD, 6);
+    Serial.println("Authenticating...");
 
-    unsigned long startedAt = millis();
+    if (!api.login(API_EMAIL, API_PASSWORD)) {
+        Serial.println("Authentication failed");
+        return;
+    }
 
-    while (WiFi.status() != WL_CONNECTED) {
-        if (millis() - startedAt >= 20000) {
-            Serial.println("\nWi-Fi connection timeout");
-            return;
+    Serial.println("Authentication successful");
+
+    ApiResponse response = api.get("/auth/me");
+
+    Serial.printf(
+        "GET /auth/me status: %d\n",
+        response.status
+    );
+
+    if (response.status == 200) {
+        JsonDocument user;
+
+        if (!deserializeJson(user, response.body)) {
+            Serial.printf(
+                "Authenticated user ID: %d\n",
+                user["id"].as<int>()
+            );
         }
 
-        delay(500);
-        Serial.print(".");
-    }
-
-    Serial.println("\nWi-Fi connected!");
-    Serial.print("IP address: ");
-    Serial.println(WiFi.localIP());
-
-    HTTPClient http;
-
-    http.begin(API_URL);
-    http.setTimeout(5000);
-
-    Serial.println("Sending request to DroneCare API...");
-
-    int statusCode = http.GET();
-
-    if (statusCode > 0) {
-        Serial.print("HTTP status: ");
-        Serial.println(statusCode);
-
-        Serial.print("Response: ");
-        Serial.println(http.getString());
+        Serial.println("Protected API access confirmed");
     } else {
-        Serial.print("Request failed: ");
-        Serial.println(http.errorToString(statusCode));
+        Serial.println("Protected API access failed");
     }
-
-    http.end();
 }
 
 void loop() {
