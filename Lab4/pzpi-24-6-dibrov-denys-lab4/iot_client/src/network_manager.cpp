@@ -5,6 +5,9 @@
 
 constexpr unsigned long WIFI_TIMEOUT = 20000;
 
+// Інтервал між спробами відновлення з'єднання
+constexpr uint32_t WIFI_RECONNECT_INTERVAL = 10000;
+
 bool isWiFiConnected() {
     return WiFi.status() == WL_CONNECTED;
 }
@@ -37,4 +40,35 @@ bool connectWiFi(const char* ssid, const char* password) {
     Serial.println(WiFi.localIP());
 
     return true;
+}
+
+
+void maintainWiFi(const char* ssid, const char* password) {
+    static uint32_t lastReconnectAt = 0;
+    static bool reconnecting = false;
+
+    // Перевіряємо, чи з'єднання вже відновлено
+    if (isWiFiConnected()) {
+        if (reconnecting) {
+            Serial.println("[NETWORK] Wi-Fi connection restored");
+
+            reconnecting = false;
+        }
+
+        return;
+    }
+
+    // Повторюємо спробу підключення через заданий інтервал
+    if (!reconnecting ||
+        millis() - lastReconnectAt >= WIFI_RECONNECT_INTERVAL) {
+
+        reconnecting = true;
+
+        lastReconnectAt = millis();
+
+        Serial.println("[NETWORK] Reconnecting to Wi-Fi...");
+
+        WiFi.mode(WIFI_STA);
+        WiFi.begin(ssid, password);
+    }
 }

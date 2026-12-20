@@ -2,6 +2,34 @@
 
 #include <ArduinoJson.h>
 
+#include <esp_random.h>
+
+
+static String generateUUID() {
+    uint8_t bytes[16];
+
+    esp_fill_random(bytes, sizeof(bytes));
+
+    // UUID версії 4
+    bytes[6] = (bytes[6] & 0x0F) | 0x40;
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+
+    char uuid[37];
+
+    snprintf(
+        uuid, sizeof(uuid),
+        "%02x%02x%02x%02x-"
+        "%02x%02x-%02x%02x-"
+        "%02x%02x-%02x%02x%02x%02x%02x%02x",
+        bytes[0], bytes[1], bytes[2], bytes[3],
+        bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11],
+        bytes[12], bytes[13], bytes[14], bytes[15]
+    );
+
+    return String(uuid);
+}
+
 TelemetryManager::TelemetryManager(ApiClient& api)
     : api(api) {
 }
@@ -49,6 +77,8 @@ bool TelemetryManager::start(int serviceSessionId) {
 
     sessionId = createdId;
 
+    sessionStartedAt = millis();
+
     Serial.printf(
         "Telemetry session created. ID: %d\n",
         sessionId
@@ -57,20 +87,53 @@ bool TelemetryManager::start(int serviceSessionId) {
     return true;
 }
 
-bool TelemetryManager::sendMeasurement(
+
+bool TelemetryManager::enqueueMeasurement(
     const SensorMeasurement& measurement
 ) {
-    if (!isActive()) {
+    if (!isActive() || buffer.isFull()) {
         return false;
+    }
+
+    BufferedMeasurement item{};
+
+    item.measurement = measurement;
+    item.clientId = generateUUID();
+    item.elapsedMs = millis() - sessionStartedAt;
+
+    if (!buffer.push(item)) {
+        return false;
+    }
+
+    Serial.printf(
+        "Measurement buffered. Pending: %u\n",
+        static_cast<unsigned>(buffer.size())
+    );
+
+    return true;
+}
+
+FlushResult TelemetryManager::flushOne() {
+    if (!isActive()) {
+        return FlushResult::REJECTED;
+    }
+
+    const BufferedMeasurement* item = buffer.front();
+
+    if (item == nullptr) {
+        return FlushResult::EMPTY;
     }
 
     JsonDocument document;
 
-    document["acceleration_x"] = measurement.acceleration_x;
-    document["acceleration_y"] = measurement.acceleration_y;
-    document["acceleration_z"] = measurement.acceleration_z;
-    document["temperature_c"] = measurement.temperature_c;
-    document["voltage_v"] = measurement.voltage_v;
+    document["client_measurement_id"] = item->clientId;
+    document["elapsed_ms"] = item->elapsedMs;
+
+    document["acceleration_x"] = item->measurement.acceleration_x;
+    document["acceleration_y"] = item->measurement.acceleration_y;
+    document["acceleration_z"] = item->measurement.acceleration_z;
+    document["temperature_c"] = item->measurement.temperature_c;
+    document["voltage_v"] = item->measurement.voltage_v;
 
     String body;
     serializeJson(document, body);
@@ -85,16 +148,40 @@ bool TelemetryManager::sendMeasurement(
         response.status
     );
 
-    if (response.status != 201) {
-        Serial.println(response.body);
-        return false;
+    if (response.status == 200 || response.status == 201) {
+        buffer.pop();
+
+        Serial.printf(
+            "Measurement confirmed. Pending: %u\n",
+            static_cast<unsigned>(buffer.size())
+        );
+
+        return FlushResult::SENT;
     }
 
-    return true;
+    if (response.status <= 0
+        || response.status == 401
+        || response.status == 408
+        || response.status == 429
+        || response.status >= 500) {
+
+        Serial.println("Measurement retained in buffer");
+
+        return FlushResult::RETRY_LATER;
+    }
+
+    Serial.println(response.body);
+
+    return FlushResult::REJECTED;
 }
 
+size_t TelemetryManager::pendingCount() const {
+    return buffer.size();
+}
+
+
 bool TelemetryManager::end() {
-    if (!isActive()) {
+   if (!isActive() || !buffer.isEmpty()) {
         return false;
     }
 
