@@ -4,3 +4,7 @@ __pycache__/
 .env
 /uploads/
 .vscode/
+
+#IoT client
+iot_client/.pio/
+iot_client/include/secrets.h

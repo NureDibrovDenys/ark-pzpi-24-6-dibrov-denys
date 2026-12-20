@@ -1,0 +1,28 @@
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache files
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Git files
+.git/
+.gitignore
+
+# IDE configuration
+.vscode/
+.idea/
+
+# Environment variables
+.env
+.env.*
+
+# Uploaded files
+uploads/
+
+# IoT client
+iot_client/
