@@ -1,4 +1,5 @@
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import (
     CheckConstraint,
@@ -6,6 +7,8 @@ from sqlalchemy import (
     Double,
     ForeignKey,
     Index,
+    UniqueConstraint,
+    Uuid
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,14 +26,25 @@ class TelemetryMeasurement(Base):
             "index_telemetry_measurements_session_time",
             "telemetry_session_id",
             "measured_at",
-        )
+        ),
+        UniqueConstraint(
+            "telemetry_session_id",
+            "client_measurement_id",
+            name="uq_telemetry_measurement_session_client_id",
+        ),
     )
     
     id: Mapped[int] = mapped_column(primary_key=True)
+    
     telemetry_session_id: Mapped[int] = mapped_column(
         ForeignKey("telemetry_sessions.id"),
         nullable=False,
       
+    )
+    
+    client_measurement_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        nullable=True,
     )
 #час отримання показників
     measured_at: Mapped[datetime] = mapped_column(
