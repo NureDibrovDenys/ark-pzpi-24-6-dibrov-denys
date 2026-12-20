@@ -89,7 +89,7 @@ bool TelemetryManager::start(int serviceSessionId) {
     sessionStartedAt = millis();
 
     Serial.printf(
-        "Telemetry session created. ID: %d\n",
+        "\r\nTelemetry session created. ID: %d\n",
         sessionId
     );
 
@@ -153,7 +153,7 @@ FlushResult TelemetryManager::flushOne() {
     ApiResponse response = api.postJson(path, body);
 
     Serial.printf(
-    "[API] Measurement HTTP status: %d\r\n",
+    "\r\n[API] Measurement HTTP status: %d\r\n",
     response.status
     );
 

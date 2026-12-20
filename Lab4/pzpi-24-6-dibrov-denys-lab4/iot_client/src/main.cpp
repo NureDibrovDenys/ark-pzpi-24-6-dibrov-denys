@@ -6,7 +6,7 @@
 #include "telemetry_manager.h"
 #include "secrets.h"
 
-#include <WiFi.h>
+
 
 constexpr const char* WIFI_SSID = "Wokwi-GUEST";
 constexpr const char* WIFI_PASSWORD = "";
@@ -51,21 +51,21 @@ void collectMeasurement() {
         return;
     }
 
-    Serial.println("\n=== Telemetry measurement ===");
+    Serial.println("\r\n\n=== Telemetry measurement ===");
 
-    Serial.printf("Acceleration X: %.3f m/s2\n",
+    Serial.printf("Acceleration X: %.3f m/s2\r\n",
                   measurement.acceleration_x);
 
-    Serial.printf("Acceleration Y: %.3f m/s2\n",
+    Serial.printf("Acceleration Y: %.3f m/s2\r\n",
                   measurement.acceleration_y);
 
-    Serial.printf("Acceleration Z: %.3f m/s2\n",
+    Serial.printf("Acceleration Z: %.3f m/s2\r\n",
                   measurement.acceleration_z);
 
-    Serial.printf("Temperature: %.2f C\n",
+    Serial.printf("Temperature: %.2f C\r\n",
                   measurement.temperature_c);
 
-    Serial.printf("Voltage: %.2f V\n",
+    Serial.printf("Voltage: %.2f V\r\n",
                   measurement.voltage_v);
 
     // Зберігаємо вимірювання в буфері перед надсиланням
@@ -77,7 +77,7 @@ void collectMeasurement() {
     collectedMeasurements++;
 
     Serial.printf(
-        "Measurements collected: %d/%d\n",
+        "\r\nMeasurements collected: %d/%d\n",
         collectedMeasurements,
         MEASUREMENT_LIMIT
     );
@@ -178,7 +178,7 @@ void setup() {
         return;
     }
 
-    Serial.println("Authentication successful");
+    Serial.println("\r\nAuthentication successful");
 
     // Створення телеметричної сесії
     if (!telemetry.start(SERVICE_SESSION_ID)) {
@@ -202,24 +202,7 @@ void loop() {
     // Перевіряємо та за необхідності відновлюємо Wi-Fi
     maintainWiFi(WIFI_SSID, WIFI_PASSWORD);
 
-    // // Тимчасова імітація втрати Wi-Fi для тестування
-    // static bool testStarted = false;
-    // static uint32_t offlineStartedAt = 0;
-
-    // if (!testStarted && sentMeasurements == 1) {
-    //     testStarted = true;
-    //     offlineStartedAt = millis();
-
-    //     Serial.println("[TEST] Disconnecting Wi-Fi");
-
-    //     WiFi.disconnect(true, false);
-    // }
-
-    // Через 8 секунд дозволяємо відновлення з'єднання
-    // if (!testStarted || millis() - offlineStartedAt >= 8000) {
-    //     maintainWiFi(WIFI_SSID, WIFI_PASSWORD);
-    // }
-
+    
     // Отримуємо вимірювання через заданий інтервал
     if (millis() - lastMeasurementAt >= MEASUREMENT_INTERVAL) {
         lastMeasurementAt = millis();
