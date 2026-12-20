@@ -11,6 +11,12 @@ enum class FlushResult {
     REJECTED
 };
 
+enum class EndResult {
+    COMPLETED,
+    RETRY_LATER,
+    REJECTED
+};
+
 class TelemetryManager {
 private:
     ApiClient& api;
@@ -33,7 +39,7 @@ public:
 
     size_t pendingCount() const;
 
-    bool end();
+    EndResult end();
 
     bool isActive() const;
     int getSessionId() const;

@@ -130,17 +130,25 @@ void sendBufferedMeasurements() {
         }
     }
 
-    // Завершуємо сесію лише після надсилання всіх вимірювань
+    // Завершуємо сесію після підтвердження всіх вимірювань
     if (collectedMeasurements == MEASUREMENT_LIMIT
         && sentMeasurements == MEASUREMENT_LIMIT
         && telemetry.pendingCount() == 0) {
 
-        if (telemetry.end()) {
+        EndResult result = telemetry.end();
+
+        if (result == EndResult::COMPLETED) {
             state = ClientState::COMPLETED;
-            Serial.println("Telemetry collection completed");
+
+            Serial.println("[INFO] Telemetry collection completed");
         }
-        else {
-            Serial.println("Session completion failed. Retrying...");
+        else if (result == EndResult::RETRY_LATER) {
+            Serial.println("[SESSION] Completion will be retried");
+        }
+        else if (result == EndResult::REJECTED) {
+            state = ClientState::ERROR;
+
+            Serial.println("[ERROR] Session completion rejected");
         }
     }
 }

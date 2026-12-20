@@ -5,6 +5,15 @@
 #include <esp_random.h>
 
 
+// Перевірка помилок, після яких можна повторити запит
+static bool isTemporaryHttpError(int status) {
+    return status <= 0
+        || status == 401
+        || status == 408
+        || status == 429
+        || (status >= 500 && status <= 599);
+}
+
 static String generateUUID() {
     uint8_t bytes[16];
 
@@ -144,32 +153,30 @@ FlushResult TelemetryManager::flushOne() {
     ApiResponse response = api.postJson(path, body);
 
     Serial.printf(
-        "Measurement HTTP status: %d\n",
-        response.status
+    "[API] Measurement HTTP status: %d\r\n",
+    response.status
     );
 
+    // Сервер підтвердив отримання вимірювання
     if (response.status == 200 || response.status == 201) {
         buffer.pop();
 
         Serial.printf(
-            "Measurement confirmed. Pending: %u\n",
+            "[BUFFER] Measurement confirmed. Pending: %u\r\n",
             static_cast<unsigned>(buffer.size())
         );
 
         return FlushResult::SENT;
     }
 
-    if (response.status <= 0
-        || response.status == 401
-        || response.status == 408
-        || response.status == 429
-        || response.status >= 500) {
-
-        Serial.println("Measurement retained in buffer");
+    // За тимчасової помилки залишаємо вимірювання в буфері
+    if (isTemporaryHttpError(response.status)) {
+        Serial.println("[BUFFER] Measurement retained in buffer");
 
         return FlushResult::RETRY_LATER;
     }
 
+    // Обробка інших помилок сервера
     Serial.println(response.body);
 
     return FlushResult::REJECTED;
@@ -180,36 +187,86 @@ size_t TelemetryManager::pendingCount() const {
 }
 
 
-bool TelemetryManager::end() {
-   if (!isActive() || !buffer.isEmpty()) {
-        return false;
+EndResult TelemetryManager::end() {
+    // Не дозволяємо завершувати неактивну сесію
+    // або сесію з непереданими вимірюваннями
+    if (!isActive() || !buffer.isEmpty()) {
+        return EndResult::REJECTED;
     }
 
-    String path = String("/telemetry/sessions/")
-        + sessionId + "/end";
+    String path = String("/telemetry/sessions/") + sessionId;
 
-    ApiResponse response = api.postJson(path, "{}");
+    ApiResponse response = api.postJson(path + "/end", "{}");
+
+    
+
 
     Serial.printf(
-        "End telemetry session HTTP status: %d\n",
+        "[SESSION] End session HTTP status: %d\r\n",
         response.status
     );
 
-    if (response.status != 200) {
-        Serial.println(response.body);
-        return false;
+    // За тимчасової помилки повторимо запит пізніше
+    if (isTemporaryHttpError(response.status)) {
+        return EndResult::RETRY_LATER;
     }
 
+    // Можливо, сервер уже завершив сесію,
+    // але клієнт не отримав попередню відповідь
+    if (response.status == 409) {
+        Serial.println("[SESSION] Checking session status...");
+
+        ApiResponse checkResponse = api.get(path);
+
+        if (isTemporaryHttpError(checkResponse.status)) {
+            return EndResult::RETRY_LATER;
+        }
+
+        if (checkResponse.status != 200) {
+            Serial.println(checkResponse.body);
+
+            return EndResult::REJECTED;
+        }
+
+        JsonDocument document;
+
+        if (deserializeJson(document, checkResponse.body)) {
+            Serial.println("[ERROR] Invalid session response");
+
+            return EndResult::RETRY_LATER;
+        }
+
+        // Перевіряємо фактичний стан телеметричної сесії
+        int returnedId = document["id"] | 0;
+        const char* endedAt = document["ended_at"];
+
+        if (returnedId != sessionId
+            || endedAt == nullptr
+            || endedAt[0] == '\0') {
+
+            Serial.println("[ERROR] Session is not confirmed as closed");
+
+            return EndResult::REJECTED;
+        }
+
+        Serial.println("[SESSION] Session is already completed");
+    }
+    else if (response.status != 200) {
+        Serial.println(response.body);
+
+        return EndResult::REJECTED;
+    }
+
+    // Очищаємо ідентифікатор лише після підтвердження
     Serial.printf(
-        "Telemetry session %d completed\n",
+        "[SESSION] Telemetry session %d completed\r\n",
         sessionId
     );
 
     sessionId = 0;
 
-    return true;
+    return EndResult::COMPLETED;
 }
-
 bool TelemetryManager::isActive() const {
     return sessionId > 0;
 }
